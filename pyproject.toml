@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "copr-clean"
-version = "1.0.2"
+version = "1.0.3"
 description = "Scan and clean up broken COPR repositories on Fedora systems"
 readme = "README.md"
 requires-python = ">=3.6"
