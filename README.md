@@ -1,132 +1,133 @@
 # copr-clean
 
-A small command-line tool for Fedora/RPM-based systems that scans your locally
-enabled [COPR](https://copr.fedorainfracloud.org/) repositories and checks
-whether each one still exists on the Fedora COPR servers — then helps you
-clean up the ones that don't.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.6%2B-blue)
+![Version](https://img.shields.io/badge/version-1.0.3-green)
+![Platform](https://img.shields.io/badge/platform-Fedora%20%7C%20RPM--based-lightgrey)
 
-Over time, COPR projects get renamed, deleted, or abandoned by their
-maintainers. When that happens, the `.repo` file on your system sticks
-around, pointing at a URL that no longer resolves — and DNF quietly starts
-throwing errors (or worse, silently skipping the repo) on every
-`dnf update`. `copr-clean` finds those dead repos for you and offers to
-remove them, safely and interactively.
+A lightweight command-line tool for Fedora and other RPM-based systems that audits your enabled [Fedora COPR](https://copr.fedorainfracloud.org/) repositories, detects projects that no longer exist upstream, and safely removes the orphaned packages and stale `.repo` files they leave behind.
 
-## What it does
+---
 
-1. **Scans** `/etc/yum.repos.d/` for COPR repo files (`_copr:*.repo`)
-2. **Extracts** the owner and project name from each repo's `baseurl`
-   (including group-owned projects, e.g. `@somegroup`)
-3. **Validates** each one against the live Fedora COPR API
-4. **Reports** each repo as `ACTIVE`, `BROKEN`, or a network/HTTP error
-5. **Offers cleanup** — with your explicit `y/N` confirmation per file, and
-   only after checking for root privileges
+## Table of Contents
 
-## Requirements
+- [Overview](#overview)
+- [Features](#features)
+- [Installation](#installation)
+- [Usage](#usage)
+- [How It Works](#how-it-works)
+- [Safety Guarantees](#safety-guarantees)
+- [Requirements](#requirements)
+- [Project Status](#project-status)
+- [License](#license)
 
-- Python 3.6+
-- No external dependencies — uses only the Python standard library
-  (`configparser`, `urllib`, `json`, `os`, `glob`)
-- A COPR-based system (Fedora, Nobara, or any RPM distro using
-  `/etc/yum.repos.d/`)
+---
+
+## Overview
+
+When a COPR maintainer deletes, renames, or abandons a project, the matching `.repo` file stays in `/etc/yum.repos.d/` and its packages stay installed. Over time this causes `404` metadata errors during `dnf upgrade` and leaves unmaintained software on your system.
+
+`copr-clean` checks each local COPR repository against the live COPR API v3 and walks you through an interactive cleanup.
+
+## Features
+
+- **Live API validation:** checks every COPR entry in `/etc/yum.repos.d/` against the COPR API v3, including both user and `@group` namespaces.
+- **Exact package origin tracking:** uses `dnf repoquery` (`%{from_repo}`) to find installed RPMs that came from a dead COPR project, avoiding false positives from official Fedora repositories.
+- **Ordered cleanup:** offers to remove orphaned packages first, and deletes the `.repo` file only after package removal succeeds.
+- **Multi-repo file protection:** a `.repo` file containing both `ACTIVE` and `BROKEN` sections is flagged and never deleted automatically.
+- **No external dependencies:** uses only the Python 3 standard library and the system DNF/RPM tooling.
+
+## Installation
+
+### From Fedora COPR (recommended)
+
+```bash
+sudo dnf copr enable gowt85/copr-clean
+sudo dnf install copr-clean
+```
+
+### From source
+
+```bash
+git clone https://github.com/Gowthaman585/copr-clean.git
+cd copr-clean
+pip install .
+```
 
 ## Usage
 
-### Check and clean up broken repos
+### Audit (read-only)
+
+Run without `sudo` to scan your COPR repositories and see their upstream status. Nothing on your system is modified.
 
 ```bash
-sudo python3 start-scan.py
+copr-clean
 ```
 
-Example output:
+### Interactive cleanup
 
-```
-Checking 3 COPR entries against live Fedora API...
-
-[   ACTIVE   ] atim/lazygit
-[   BROKEN   ] fakeuser/fakeproject -> File: /etc/yum.repos.d/_copr:...:fakeuser:fakeproject.repo
-
-Found 1 broken repository file(s).
-Delete broken repo file '/etc/yum.repos.d/_copr:...:fakeuser:fakeproject.repo'? [y/N]:
-```
-
-If you run it without `sudo`, it will still scan and report status — it
-just won't offer to delete anything, since removing files from
-`/etc/yum.repos.d/` requires root:
-
-```
-[WARNING] Root privileges are required to remove repo files.
-Please re-run this command with 'sudo python3 start-scan.py' to perform cleanup.
-```
-
-### Safety behavior
-
-- Repo files with **more than one** COPR entry are only offered for deletion
-  if **every** entry in that file is broken. If a file has a mix of active
-  and broken entries, it's left alone and flagged separately, so you never
-  lose a working repo by accident.
-- Deletion always requires a per-file `y` confirmation — nothing is ever
-  removed automatically or in bulk.
-- Malformed or unreadable `.repo` files are skipped with a warning instead
-  of crashing the whole scan.
-- Network issues (timeouts, DNS failures) are reported as
-  `NETWORK_ERROR` rather than being mistaken for a broken repo.
-
-## How it identifies a broken repo
-
-Each repo's `baseurl` is parsed to pull out the owner and project name,
-which are then checked against the
-[COPR API v3](https://copr.fedorainfracloud.org/api_3/docs) `project`
-endpoint:
-
-- A `200` response with a valid project object → `ACTIVE`
-- A `404` response → `BROKEN`
-- Anything else (timeout, DNS failure, unexpected HTTP status) → reported
-  as-is, and never treated as broken
-
-## Project structure
-
-This repository's `main` branch contains the finished tool:
-
-| File | Description |
-|---|---|
-| `start-scan.py` | Scan, validate, and clean up broken COPR repos |
-
-Earlier development stages (repo scanning only, validation without
-cleanup) live on the `dev` branch as `sprint1.py` and `sprint2.py`, kept
-for reference.
-
-## Limitations
-
-- Only recognizes repos with `copr.fedorainfracloud.org` in the `baseurl`
-  — other COPR-compatible hubs aren't currently supported
-- Deleted files are removed permanently — there is no backup or undo, so
-  read the file path in the confirmation prompt carefully before
-  answering `y`
-
-## Installation & Usage
-
-### Option 1: Install via Fedora COPR (Recommended)
-
-You can install `copr-clean` directly as a native package using DNF:
+Run with `sudo` to remove packages from broken repositories and delete the dead `.repo` files.
 
 ```bash
-# 1. Enable the COPR repository
-sudo dnf copr enable gowt85/copr-clean
-
-# 2. Install copr-clean
-sudo dnf install copr-clean
-
-# 3. Run the scanner
 sudo copr-clean
 ```
+
+### Example output
+
+```text
+Checking 2 COPR entries against live Fedora API...
+
+[ACTIVE] dejan/lazygit
+[BROKEN] fakeuser/dead-project -> File: /etc/yum.repos.d/_copr:copr.fedorainfracloud.org:fakeuser:dead-project.repo
+
+Found 1 fully broken repository file(s).
+Delete installed package 'dead-package'? [y/N]: y
+[SUCCESS] Package removed.
+Delete broken repo file '/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:fakeuser:dead-project.repo'? [y/N]: y
+[SUCCESS] repofile removed /etc/yum.repos.d/_copr:copr.fedorainfracloud.org:fakeuser:dead-project.repo
+```
+
+## How It Works
+
+1. **Discovery:** scans `/etc/yum.repos.d/` for COPR repository definitions and extracts the `(owner, project)` pair from each `baseurl`.
+2. **Verification:** queries `https://copr.fedorainfracloud.org/api_3/project` and interprets the response:
+
+   | Response | Result |
+   |---|---|
+   | `200 OK` | `ACTIVE` |
+   | `404 Not Found` | `BROKEN` |
+   | Timeout, DNS failure, or other HTTP status | Reported as an error; the repository is **not** marked broken |
+
+3. **Package resolution:** maps installed packages to their source repository with:
+
+   ```bash
+   dnf repoquery --installed --qf '%{name}|%{from_repo}\n'
+   ```
+
+4. **Remediation:** asks for explicit `y/N` confirmation for every package and every `.repo` file. If a package removal is skipped or fails, deletion of its `.repo` file is automatically aborted.
+
+## Safety Guarantees
+
+- Read-only by default when run without `sudo`.
+- Every removal requires an explicit confirmation; the default answer is **No**.
+- Network or API errors never cause a repository to be treated as broken.
+- `.repo` files with mixed `ACTIVE` and `BROKEN` entries are protected from deletion.
+- A `.repo` file is never deleted unless its dependent packages were removed successfully.
+
+## Requirements
+
+- Fedora, or another RPM-based distribution using DNF and `/etc/yum.repos.d/`
+- Python 3.6 or newer
+
+## Project Status
+
+`copr-clean` is a stable MVP (**v1.0.3**), and active feature development is currently paused.
+
+**Known limitations**
+
+- Only repositories hosted on `copr.fedorainfracloud.org` are supported.
+- Removed `.repo` files and uninstalled packages are **not backed up**. Review each prompt carefully before confirming.
+
 ## License
 
-MIT — see [LICENSE](LICENSE) for details.
-
-## Contributing
-
-Issues and pull requests are welcome. If you find a repo layout this
-script doesn't parse correctly (e.g. a COPR hub format it doesn't
-recognize), please open an issue with the `baseurl` in question (feel free
-to redact anything sensitive).
+Released under the MIT License. See [LICENSE](LICENSE) for details.
