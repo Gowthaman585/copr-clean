@@ -8,31 +8,39 @@ URL:            https://github.com/Gowthaman585/copr-clean
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz
 
 BuildArch:      noarch
-Requires:       python3
+BuildRequires:  python3-devel
+BuildRequires:  pyproject-rpm-macros
 
 %description
 copr-clean scans locally enabled COPR repositories, validates them
 against the live Fedora COPR API, and helps remove ones that no
-longer exist upstream.
+longer exist upstream, together with the packages installed from them.
 
 %prep
-%setup -q
+%autosetup -n %{name}-%{version}
+
+%generate_buildrequires
+%pyproject_buildrequires
 
 %build
-# it's a plain Python script
+%pyproject_wheel
 
 %install
-mkdir -p %{buildroot}%{_bindir}
-install -m 0755 start-scan.py %{buildroot}%{_bindir}/copr-clean
+%pyproject_install
+%pyproject_save_files copr_clean
 
-%files
-%{_bindir}/copr-clean
+%check
+%pyproject_check_import
+
+%files -f %{pyproject_files}
 %license LICENSE
 %doc README.md
+%{_bindir}/copr-clean
 
 %changelog
 * Thu Nov 26 2026 Gowthaman M <gowthamanm585@gmail.com> - 1.0.3-1
 - Removing the package itself from the system along with removing entries for dead repo's
+- Switch packaging to pyproject macros (install the copr_clean package and its entry point)
 
 * Fri Oct 16 2026 Gowthaman M <gowthamanm585@gmail.com> - 1.0.2-1
 - Improved handling for unexpected responses from the copr api
